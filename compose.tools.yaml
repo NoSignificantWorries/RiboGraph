@@ -1,0 +1,22 @@
+services:
+  rna-tools:
+    build:
+      context: .
+      dockerfile: Dockerfile.tools
+    container_name: rna-tools
+    user: "${UID}:${GID}"
+    working_dir: /tools/work
+    command: tail -f /dev/null
+    restart: "no"
+    volumes:
+      - type: bind
+        source: ./data/input
+        target: /tools/input
+      - type: bind
+        source: ./data/output
+        target: /tools/output
+      - type: bind
+        source: ./data/work
+        target: /tools/work
+
+

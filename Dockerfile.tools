@@ -43,6 +43,11 @@ RUN wget -q \
         --without-swig \
         --without-perl \
         --without-python \
+        --without-forester \
+        --without-rnalocmin \
+        --without-rnaxplorer \
+        --without-gsl \
+        --disable-mpfr \
     && make -j"$(nproc)" \
     && make install \
     && cd /tools \

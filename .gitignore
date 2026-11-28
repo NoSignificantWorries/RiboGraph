@@ -16,4 +16,5 @@ wheels/
 .virtual_documents/
 
 data/
+.env
 

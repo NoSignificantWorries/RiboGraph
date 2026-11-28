@@ -25,6 +25,7 @@ docker run -d \
            --user "$(id -u):$(id -g)" \
            --mount type=bind,source="$(pwd)/data/input",target=/tools/input \
            --mount type=bind,source="$(pwd)/data/output",target=/tools/output \
+           --mount type=bind,source="$(pwd)/work/output",target=/tools/work \
            rna-tools:latest \
            tail -f /dev/null
 
@@ -32,5 +33,13 @@ docker run -d \
 
 ```bash
 docker exec -it rna-tools <command>
+```
+
+### Run container with docker compose
+
+```bash
+docker compose -f compose.tools.yaml up -d
+# запуск со сборкой образа
+docker compose -f compose.tools.yaml up -d --build
 ```
 
