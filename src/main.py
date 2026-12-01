@@ -1,65 +1,22 @@
-import panel as pn
-from urllib.parse import urlencode
+import dash_cytoscape as cyto
+from dash import Dash, html
 
-pn.extension()
+app = Dash()
 
-sequence_input = pn.widgets.TextInput(
-    name="RNA sequence",
-    value="AACGUUAGUU"
-)
-
-structure_input = pn.widgets.TextInput(
-    name="Dot-bracket structure",
-    value="(((....)))"
-)
-
-viewer = pn.pane.HTML(
-    "",
-    height=650,
-    sizing_mode="stretch_width"
-)
-
-def update_structure(event=None):
-    sequence = sequence_input.value
-    structure = structure_input.value
-
-    if len(sequence) != len(structure):
-        return
-
-    params = urlencode({
-        "id": "url/my_rna",
-        "sequence": sequence,
-        "structure": structure
-    })
-
-    url = (
-        "https://nibiru.tbi.univie.ac.at/forna/forna.html?"
-        + params
+app.layout = html.Div([
+    cyto.Cytoscape(
+        id='cytoscape-two-nodes',
+        layout={'name': 'preset'},
+        style={'width': '100%', 'height': '400px'},
+        elements=[
+            {'data': {'id': 'one', 'label': 'Node 1'}, 'position': {'x': 75, 'y': 75}},
+            {'data': {'id': 'two', 'label': 'Node 2'}, 'position': {'x': 200, 'y': 200}},
+            {'data': {'source': 'one', 'target': 'two'}}
+        ]
     )
+])
 
-    viewer.object = f'''
-    <iframe
-        src="{url}"
-        width="100%"
-        height="630"
-        frameborder="0">
-    </iframe>
-    '''
+if __name__ == '__main__':
+    app.run(debug=True)
 
-button = pn.widgets.Button(
-    name="Update structure",
-    button_type="primary"
-)
-
-button.on_click(update_structure)
-
-app = pn.Column(
-    "## RNA secondary structure",
-    sequence_input,
-    structure_input,
-    button,
-    viewer
-)
-
-app.servable()
 
