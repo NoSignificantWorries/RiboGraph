@@ -1,0 +1,58 @@
+from enum import Enum
+from pathlib import Path
+from dataclasses import dataclass
+
+import numpy as np
+import RNA
+
+
+@dataclass(frozen=True, slots=True)
+class RNASequence:
+    sequence: str
+    identifier: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyStructure:
+    structure: str
+    energy: float
+
+
+@dataclass(frozen=True)
+class SuboptsResult:
+    delta_energy: int
+    data: list[EnergyStructure]
+
+
+@dataclass(frozen=True)
+class PartitionResult:
+    ensemble_energy: float
+    matrix: np.ndarray
+
+
+@dataclass
+class RNAAnalysisResult:
+    sequence: RNASequence
+    mfe_result: EnergyStructure | None = None
+    subopts_result: SuboptsResult | None = None
+
+
+
+@dataclass(slots=True)
+class RNAContext:
+    sequence: str
+    md: RNA.md
+    fc: RNA.fold_compound
+
+    @classmethod
+    def create(cls, sequence: str, md: RNA.md | None = None) -> "RNAContext":
+        if md is None:
+            md = RNA.md()
+
+        md.uniq_ML = 1
+
+        fc = RNA.fold_compound(sequence, md)
+
+        return cls(sequence=sequence, md=md, fc=fc)
+
+

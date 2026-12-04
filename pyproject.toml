@@ -24,3 +24,6 @@ research = [
     "python-lsp-server>=1.15.0",
 ]
 
+[tool.setuptools.packages.find]
+where = ["src"]
+
