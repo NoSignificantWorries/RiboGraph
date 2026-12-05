@@ -37,7 +37,6 @@ class RNAAnalysisResult:
     subopts_result: SuboptsResult | None = None
 
 
-
 @dataclass(slots=True)
 class RNAContext:
     sequence: str

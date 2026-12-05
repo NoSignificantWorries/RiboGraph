@@ -1,4 +1,5 @@
 from typing import Any
+from collections import Counter
 
 import RNA
 import numpy as np
@@ -76,6 +77,49 @@ class RNApartition(BasicTool):
         matrix = np.array(bpp)
 
         return PartitionResult(ensemble_energy, matrix)
+
+
+class RNAboltzmann_sampling(BasicTool):
+    def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
+        super().__init__(context, runner)
+
+    def run(self, sequence: RNASequence | None = None, n_samples: int = 100) -> dict[EnergyStructure, tuple[int, float]]:
+        self._build_context(sequence)
+
+        _, energy = self.context.fc.mfe()
+
+        self.context.fc.exp_params_rescale(energy)
+
+        self.context.fc.pf()
+
+        samples = self.context.fc.pbacktrack(n_samples)
+
+        collect = []
+        for sample, cnt in Counter(samples).items():
+            energy = self.context.fc.eval_structure(sample)
+            collect.append((EnergyStructure(sample, energy), (cnt, cnt / n_samples)))
+
+        sampling = dict(sorted(collect, key=lambda x: x[1][1], reverse=True))
+
+        return sampling
+
+
+class RNApostional_entropy(BasicTool):
+    def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
+        super().__init__(context, runner)
+
+    def run(self, sequence: RNASequence | None = None) -> list[int]:
+        self._build_context(sequence)
+
+        _, energy = self.context.fc.mfe()
+
+        self.context.fc.exp_params_rescale(energy)
+
+        self.context.fc.pf()
+
+        entropy = self.context.fc.positional_entropy()
+
+        return list(entropy[1:])
 
 
 def coordinates(structure: str) -> np.ndarray:
