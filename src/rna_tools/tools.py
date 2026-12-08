@@ -1,15 +1,25 @@
-from typing import Any
+import re
 from collections import Counter
+from pathlib import Path
+from subprocess import CalledProcessError
+from typing import Any
 
-import RNA
 import numpy as np
+import RNA
 
 from .cmd_runner import CommandRunner, LocalRunner
-from .models import EnergyStructure, PartitionResult, RNAContext, RNASequence, SuboptsResult
+from .models import (
+    EnergyStructure,
+    KinfoldResult,
+    PartitionResult,
+    RNAContext,
+    RNASequence,
+    SuboptsResult,
+)
 
 
 class BasicTool:
-    def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
+    def __init__(self, context: RNAContext | None = None, runner: CommandRunner = LocalRunner()) -> None:
         self.context: RNAContext | None = context
         self.runner: CommandRunner = runner
 
@@ -120,6 +130,41 @@ class RNApostional_entropy(BasicTool):
         entropy = self.context.fc.positional_entropy()
 
         return list(entropy[1:])
+
+
+class Kinfold(BasicTool):
+    def __init__(self, runner: CommandRunner, log_path: Path) -> None:
+        super().__init__(None, runner)
+        self.log_path = log_path
+
+    def run(self, sequence: RNASequence, time: int, count: int) -> KinfoldResult | None:
+        try:
+            result = self.runner.run([
+                    "Kinfold",
+                    f"--num={count}",
+                    f"--time={time}",
+                    f"--log={self.log_path!s}",
+                ], sequence.sequence)
+        except CalledProcessError:
+            return None
+
+        structs: dict[str, EnergyStructure] = {}
+        paths: dict[str, dict[str, float]] = {}
+
+        pattern = re.compile(r"([\.\)\(]+)\s+(-?\d+\.\d+)\s+(\d+\.\d+)(\s*([A-Z1-9]+))?")
+
+        runs = []
+        current_run = []
+        for m in pattern.finditer(result):
+            struct, energy, time_step, tag = m.group(1), float(m.group(2)), float(m.group(3)), m.group(5)
+            current_run.append((EnergyStructure(struct, energy), time_step))
+            if tag:
+                runs.append((current_run, tag))
+                current_run = []
+        if current_run:
+            runs.append(current_run)
+
+        return KinfoldResult()
 
 
 def coordinates(structure: str) -> np.ndarray:

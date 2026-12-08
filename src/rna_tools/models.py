@@ -1,5 +1,3 @@
-from enum import Enum
-from pathlib import Path
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,6 +26,11 @@ class SuboptsResult:
 class PartitionResult:
     ensemble_energy: float
     matrix: np.ndarray
+
+
+@dataclass(frozen=True)
+class KinfoldResult:
+    ...
 
 
 @dataclass
