@@ -42,6 +42,8 @@ class RNAContext:
     sequence: str
     md: RNA.md
     fc: RNA.fold_compound
+    _mfe_calculated: bool = False
+    _pf_calculated: bool = False
 
     @classmethod
     def create(cls, sequence: str, md: RNA.md | None = None) -> "RNAContext":
