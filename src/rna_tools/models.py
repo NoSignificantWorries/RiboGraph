@@ -9,17 +9,23 @@ class RNASequence:
     sequence: str
     identifier: str | None = None
 
+    def __len__(self) -> int:
+        return len(self.sequence)
+
 
 @dataclass(frozen=True, slots=True)
-class EnergyStructure:
+class Structure:
     structure: str
     energy: float
+
+    def __len__(self) -> int:
+        return len(self.structure)
 
 
 @dataclass(frozen=True)
 class SuboptsResult:
     delta_energy: int
-    data: list[EnergyStructure]
+    data: list[Structure]
 
 
 @dataclass(frozen=True)
@@ -36,7 +42,7 @@ class KinfoldResult:
 @dataclass
 class RNAAnalysisResult:
     sequence: RNASequence
-    mfe_result: EnergyStructure | None = None
+    mfe_result: Structure | None = None
     subopts_result: SuboptsResult | None = None
 
 

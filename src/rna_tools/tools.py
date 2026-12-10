@@ -1,5 +1,6 @@
 import re
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import CalledProcessError
 from typing import Any
@@ -9,11 +10,11 @@ import RNA
 
 from .cmd_runner import CommandRunner, LocalRunner
 from .models import (
-    EnergyStructure,
     KinfoldResult,
     PartitionResult,
     RNAContext,
     RNASequence,
+    Structure,
     SuboptsResult,
 )
 
@@ -38,22 +39,22 @@ class RNAfold(BasicTool):
     def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
         super().__init__(context, runner)
 
-    def run(self, sequence: RNASequence | None = None) -> EnergyStructure:
+    def run(self, sequence: RNASequence | None = None) -> Structure:
         self._build_context(sequence)
 
         struct, energy = self.context.fc.mfe()
-        return EnergyStructure(struct, energy)
+        return Structure(struct, energy)
 
 
 class RNAeval(BasicTool):
     def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
         super().__init__(context, runner)
 
-    def run(self, sequence: RNASequence | None = None, structure: str = "") -> EnergyStructure:
+    def run(self, sequence: RNASequence | None = None, structure: str = "") -> Structure:
         self._build_context(sequence)
 
         energy = self.context.fc.eval_structure(structure)
-        return EnergyStructure(structure, energy)
+        return Structure(structure, energy)
 
 
 class RNAsubopts(BasicTool):
@@ -63,11 +64,11 @@ class RNAsubopts(BasicTool):
     def run(self, sequence: RNASequence | None = None, delta_energy: int = 1) -> SuboptsResult:
         self._build_context(sequence)
 
-        results: list[EnergyStructure] = []
+        results: list[Structure] = []
 
         def collect(structure, energy, data):
             if structure is not None:
-                data.append(EnergyStructure(structure, energy))
+                data.append(Structure(structure, energy))
 
         self.context.fc.subopt_cb(delta_energy * 100, collect, results)
         results = sorted(results, key=lambda x: x.energy)
@@ -93,7 +94,7 @@ class RNAboltzmann_sampling(BasicTool):
     def __init__(self, context: RNAContext | None, runner: CommandRunner = LocalRunner()) -> None:
         super().__init__(context, runner)
 
-    def run(self, sequence: RNASequence | None = None, n_samples: int = 100) -> dict[EnergyStructure, tuple[int, float]]:
+    def run(self, sequence: RNASequence | None = None, n_samples: int = 100) -> dict[Structure, tuple[int, float]]:
         self._build_context(sequence)
 
         _, energy = self.context.fc.mfe()
@@ -107,7 +108,7 @@ class RNAboltzmann_sampling(BasicTool):
         collect = []
         for sample, cnt in Counter(samples).items():
             energy = self.context.fc.eval_structure(sample)
-            collect.append((EnergyStructure(sample, energy), (cnt, cnt / n_samples)))
+            collect.append((Structure(sample, energy), (cnt, cnt / n_samples)))
 
         sampling = dict(sorted(collect, key=lambda x: x[1][1], reverse=True))
 
@@ -133,36 +134,94 @@ class RNApostional_entropy(BasicTool):
 
 
 class Kinfold(BasicTool):
-    def __init__(self, runner: CommandRunner, log_path: Path) -> None:
+    pattern = re.compile(r"^([().]+)\s+(-?\d+\.\d+)\s+(\d+\.\d+)(?:\s+([A-Z]+\d+))?$", re.MULTILINE)
+    R: float = 8.314462  # J/(mol*K)
+
+    def __init__(self, runner: CommandRunner, log_path: Path, temp: float = 310.15) -> None:
         super().__init__(None, runner)
+        self.T: float = temp
         self.log_path = log_path
 
-    def run(self, sequence: RNASequence, time: int, count: int) -> KinfoldResult | None:
+    @property
+    def rt(self):
+        # 1 kcal = 4184 J
+        return self.R * self.T / 4184
+
+    def kawasaki(self, delta_energy: float) -> float:
+        return float(np.exp(-delta_energy / (2 * self.rt)))
+
+    def metropolis(self, delta_energy: float) -> float:
+        return min(1.0, float(np.exp(-delta_energy / self.rt)))
+
+    def run(self, sequence: RNASequence, time: int, count: int, start: str | None = None, stop: str | None = None, grow:
+            int = 0, glen: int = 1, metropolis: bool = False) -> KinfoldResult | None:
+        cmd = [
+                "Kinfold",
+                f"--num={count}",
+                f"--time={time}",
+                f"--log={self.log_path!s}",
+              ]
+        if metropolis:
+            cmd.append("--met")
+
+        if grow > 0:
+            cmd.append(f"--grow={grow}")
+            if glen > 0 and glen <= len(sequence):
+                cmd.append(f"--glen={glen}")
+            else:
+                raise ValueError("Wrong start length for the grow mode! It must be in [1, N].")
+
+        input_data = f"{sequence.sequence}\n"
+        if start:
+            input_data += f"{start}\n"
+            cmd.append("--start")
+        if stop:
+            input_data += f"{stop}\n"
+            cmd.append("--stop")
+
         try:
-            result = self.runner.run([
-                    "Kinfold",
-                    f"--num={count}",
-                    f"--time={time}",
-                    f"--log={self.log_path!s}",
-                ], sequence.sequence)
+            result = self.runner.run(cmd, input_data)
         except CalledProcessError:
             return None
 
-        structs: dict[str, EnergyStructure] = {}
-        paths: dict[str, dict[str, float]] = {}
+        k_func: Callable[[float], float] = self.metropolis if metropolis else self.kawasaki
 
-        pattern = re.compile(r"([\.\)\(]+)\s+(-?\d+\.\d+)\s+(\d+\.\d+)(\s*([A-Z1-9]+))?")
+        structs: dict[str, Structure] = {}
+        connections: dict[tuple[str, str], dict[str, float]] = {}
+        energy_transitions: dict[tuple[str, str], tuple[float, float]] = {}
+        paths: dict[str, list[str]] = {}
 
-        runs = []
-        current_run = []
-        for m in pattern.finditer(result):
-            struct, energy, time_step, tag = m.group(1), float(m.group(2)), float(m.group(3)), m.group(5)
-            current_run.append((EnergyStructure(struct, energy), time_step))
+        last_time: float = 0.0
+        last_index: int = 0
+        index_by_struct: dict[str, str] = {}
+
+        last_path_index: int = 0
+        current_path: list[str] = []
+        for m in self.pattern.finditer(result):
+            struct, energy, time_step, tag = m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)
+            idx = index_by_struct.get(struct)
+            if idx is None:
+                idx = f"S{last_index}"
+                index_by_struct[struct] = idx
+                structs[idx] = Structure(struct, energy)
+                last_index += 1
+
+            if current_path:
+                prev_idx = current_path[-1]
+                connections[(prev_idx, idx)] = connections.get((prev_idx, idx), {})
+                connections[(prev_idx, idx)][f"p{last_path_index}"] = time_step - last_time
+                delta = energy - structs[prev_idx].energy
+                energy_transitions[(prev_idx, idx)] = delta, k_func(delta)
+
+            current_path.append(idx)
+
             if tag:
-                runs.append((current_run, tag))
-                current_run = []
-        if current_run:
-            runs.append(current_run)
+                paths[f"p{last_path_index}"] = current_path
+                current_path = []
+                last_path_index += 1
+
+        if current_path:
+            paths[f"p{last_path_index}"] = current_path
 
         return KinfoldResult()
 
