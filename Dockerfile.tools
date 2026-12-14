@@ -11,20 +11,26 @@ ARG BARRIERS_VERSION=1.8.1
 ARG TREEKIN_VERSION=0.5.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    wget \
-    curl \
-    tar \
-    ca-certificates \
-    pkg-config \
-    gfortran \
-    libgsl-dev \
-    libmpfr-dev \
-    liblapack-dev \
-    liblapacke-dev \
-    patch \
-    file \
-    && rm -rf /var/lib/apt/lists/*
+  build-essential \
+  wget \
+  curl \
+  tar \
+  ca-certificates \
+  pkg-config \
+  gfortran \
+  libgsl-dev \
+  libmpfr-dev \
+  liblapack-dev \
+  liblapacke-dev \
+  git \
+  perl \
+  libperl-dev \
+  swig \
+  libyaml-libyaml-perl \
+  libyaml-perl \
+  patch \
+  file \
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tools
 
@@ -33,57 +39,72 @@ WORKDIR /tools
 # ==========================================
 
 RUN wget -q \
-    https://www.tbi.univie.ac.at/RNA/download/sourcecode/2_8_x/ViennaRNA-${VIENNARNA_VERSION}.tar.gz \
-    -O viennarna.tar.gz \
-    && tar -xzf viennarna.tar.gz \
-    && cd ViennaRNA-${VIENNARNA_VERSION} \
-    && ./configure \
-        --prefix=/usr/local \
-        --disable-lto \
-        --without-swig \
-        --without-perl \
-        --without-python \
-        --without-forester \
-        --without-rnalocmin \
-        --without-rnaxplorer \
-        --without-gsl \
-        --disable-mpfr \
-    && make -j"$(nproc)" \
-    && make install \
-    && cd /tools \
-    && rm -rf ViennaRNA-${VIENNARNA_VERSION} viennarna.tar.gz
+  https://www.tbi.univie.ac.at/RNA/download/sourcecode/2_8_x/ViennaRNA-${VIENNARNA_VERSION}.tar.gz \
+  -O viennarna.tar.gz \
+  && tar -xzf viennarna.tar.gz \
+  && cd ViennaRNA-${VIENNARNA_VERSION} \
+  && ./configure \
+  --prefix=/usr/local \
+  --disable-lto \
+  --without-python \
+  --without-forester \
+  --without-rnalocmin \
+  --without-rnaxplorer \
+  --without-gsl \
+  --disable-mpfr \
+  && make -j"$(nproc)" \
+  && make install \
+  && cd /tools \
+  && rm -rf ViennaRNA-${VIENNARNA_VERSION} viennarna.tar.gz
 
 # ==========================================
 # Barriers
 # ==========================================
 
 RUN wget -q \
-    https://github.com/ViennaRNA/Barriers/releases/download/v${BARRIERS_VERSION}/Barriers-${BARRIERS_VERSION}.tar.gz \
-    -O barriers.tar.gz \
-    && tar -xzf barriers.tar.gz \
-    && cd Barriers-${BARRIERS_VERSION} \
-    && ./configure --prefix=/usr/local \
-    && make -j"$(nproc)" \
-    && make install \
-    && cd /tools \
-    && rm -rf Barriers-${BARRIERS_VERSION} barriers.tar.gz
+  https://github.com/ViennaRNA/Barriers/releases/download/v${BARRIERS_VERSION}/Barriers-${BARRIERS_VERSION}.tar.gz \
+  -O barriers.tar.gz \
+  && tar -xzf barriers.tar.gz \
+  && cd Barriers-${BARRIERS_VERSION} \
+  && ./configure --prefix=/usr/local \
+  && make -j"$(nproc)" \
+  && make install \
+  && mkdir -p /usr/local/share/perl5 \
+  && install -m 0644 perl/RNA/barrier.pm /usr/local/share/perl5/barrier.pm \
+  && cd /tools \
+  && rm -rf Barriers-${BARRIERS_VERSION} barriers.tar.gz
 
 # ==========================================
 # Treekin
 # ==========================================
 
 RUN wget -q \
-    https://github.com/ViennaRNA/Treekin/releases/download/v${TREEKIN_VERSION}/Treekin-${TREEKIN_VERSION}.tar.gz \
-    -O treekin.tar.gz \
-    && tar -xzf treekin.tar.gz \
-    && cd Treekin-${TREEKIN_VERSION} \
-    && sed -i 's/ifail, info);/ifail, info, int(0), int(0), int(0));/' src/calcpp.h \
-    && sed -i 's/lwork, iwork, info);/lwork, iwork, info, int(0), int(0), int(0), int(0));/' src/calcpp.h \
-    && ./configure --prefix=/usr/local \
-    && make -j"$(nproc)" \
-    && make install \
-    && cd /tools \
-    && rm -rf Treekin-${TREEKIN_VERSION} treekin.tar.gz
+  https://github.com/ViennaRNA/Treekin/releases/download/v${TREEKIN_VERSION}/Treekin-${TREEKIN_VERSION}.tar.gz \
+  -O treekin.tar.gz \
+  && tar -xzf treekin.tar.gz \
+  && cd Treekin-${TREEKIN_VERSION} \
+  && sed -i 's/ifail, info);/ifail, info, int(0), int(0), int(0));/' src/calcpp.h \
+  && sed -i 's/lwork, iwork, info);/lwork, iwork, info, int(0), int(0), int(0), int(0));/' src/calcpp.h \
+  && ./configure --prefix=/usr/local \
+  && make -j"$(nproc)" \
+  && make install \
+  && cd /tools \
+  && rm -rf Treekin-${TREEKIN_VERSION} treekin.tar.gz
+
+# ==========================================
+# BarMap
+# ==========================================
+
+RUN git clone --depth 1 \
+  https://github.com/ViennaRNA/BarMap.git \
+  /opt/BarMap \
+  && chmod +x /opt/BarMap/*.pl \
+  && ln -s /opt/BarMap/bar_map.pl \
+  /usr/local/bin/bar_map \
+  && ln -s /opt/BarMap/barmap_simulator.pl \
+  /usr/local/bin/barmap_simulator \
+  && ln -s /opt/BarMap/coarsify_bmap.pl \
+  /usr/local/bin/coarsify_bmap
 
 # ==========================================
 # RUNTIME
@@ -94,16 +115,31 @@ FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgsl27 \
-    libmpfr6 \
-    liblapack3 \
-    liblapacke \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
+  perl \
+  libpath-class-perl \
+  libyaml-libyaml-perl \
+  libyaml-perl \
+  libgsl27 \
+  libmpfr6 \
+  liblapack3 \
+  liblapacke \
+  libgomp1 \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /usr/local /usr/local
+COPY --from=builder /opt/BarMap /opt/BarMap
 
-RUN ldconfig
+ENV PERL5LIB="/usr/local/share/perl5:${PERL5LIB}"
+
+RUN ldconfig \
+  && perl -MPath::Class -e 'print "Path::Class OK\n"' \
+  && perl -MRNA -e 'print "RNA Perl module OK\n"' \
+  && perl -MYAML::XS -e 'print "YAML::XS Ok\n"' \
+  && perl -MYAML -e 'print "YAML Ok\n"' \
+  && perl -Mbarrier -e 'print "barrier module OK\n"' \
+  && command -v bar_map \
+  && command -v barmap_simulator \
+  && command -v coarsify_bmap
 
 ENV PATH="/usr/local/bin:${PATH}"
 
@@ -112,12 +148,12 @@ ENV PATH="/usr/local/bin:${PATH}"
 # ==========================================
 
 RUN groupadd --gid 10001 rnatools \
-    && useradd \
-        --uid 10001 \
-        --gid 10001 \
-        --create-home \
-        --shell /usr/sbin/nologin \
-        rnatools
+  && useradd \
+  --uid 10001 \
+  --gid 10001 \
+  --create-home \
+  --shell /usr/sbin/nologin \
+  rnatools
 
 ENV HOME=/home/rnatools
 
